@@ -1,0 +1,143 @@
+import React, { useState, useRef, useEffect } from 'react';
+import { useLocalStorage } from './hooks/useLocalStorage';
+import { seedArtists, seedAlbums, seedTracks } from './data/seedData';
+import { artisteService } from './services/api';
+
+// Imports Composants Modulaires
+import Sidebar from './components/Sidebar';
+import Dashboard from './components/Dashboard';
+import ArtistesCatalogue from './components/ArtistesCatalogue';
+import AlbumsListe from './components/AlbumsListe';
+import AjoutContenu from './components/AjoutContenu';
+import LecteurAudio from './components/LecteurAudio';
+
+export default function App() {
+  const [activePage, setActivePage] = useState('dashboard');
+
+  // États persistés grâce au hook localstorage
+  const [artists, setArtists] = useState(seedArtists);
+  const [loadingArtists, setLoadingArtists] = useState(true);
+  const [albums, setAlbums] = useLocalStorage('muz_albums', seedAlbums);
+  const [tracks, setTracks] = useLocalStorage('muz_tracks', seedTracks);
+
+  // États Navigation Interne
+  const [selectedArtist, setSelectedArtist] = useState(null);
+  const [selectedAlbum, setSelectedAlbum] = useState(null);
+
+  // État Lecteur audio
+  const [currentTrack, setCurrentTrack] = useState(null);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const audioRef = useRef(null);
+
+  // Charger les artistes depuis l'API au montage
+  useEffect(() => {
+    const fetchArtists = async () => {
+      try {
+        const data = await artisteService.getAll();
+        setArtists(data);
+        setLoadingArtists(false);
+      } catch (error) {
+        console.error("Erreur lors du chargement des artistes:", error);
+        setLoadingArtists(false);
+        // Garder les données par défaut en cas d'erreur
+      }
+    };
+    fetchArtists();
+  }, []);
+
+  const resetNavigation = () => {
+    setSelectedArtist(null);
+    setSelectedAlbum(null);
+  };
+
+  const handlePlayTrack = (track) => {
+    if (!track.audio_url) {
+      alert("Ce morceau d'exemple n'a pas de fichier MP3 relié. Allez sur 'Ajouter du contenu' pour créer une piste avec votre propre fichier audio !");
+      return;
+    }
+
+    if (currentTrack?.id === track.id) {
+      togglePlay();
+    } else {
+      setCurrentTrack(track);
+      setIsPlaying(true);
+      setTimeout(() => { audioRef.current.play(); }, 50);
+    }
+  };
+
+  const togglePlay = () => {
+    if (isPlaying) {
+      audioRef.current.pause();
+      setIsPlaying(false);
+    } else {
+      audioRef.current.play();
+      setIsPlaying(true);
+    }
+  };
+
+  // Traitement des Ajouts (Simule le controlleur)
+  const handleAddArtist = (artistData) => {
+    const newArt = { ...artistData, id: Date.now(), image_url: 'https://images.unsplash.com/photo-1493225457124-a3eb161ffa5f?w=400' };
+    setArtists([...artists, newArt]);
+    setActivePage('artists');
+  };
+
+  const handleAddAlbum = (albumData) => {
+    const newAlb = { ...albumData, id: Date.now(), cover_url: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=400', artiste_id: parseInt(albumData.artiste_id) };
+    setAlbums([...albums, newAlb]);
+    setActivePage('albums');
+  };
+
+  const handleAddTrack = (trackData) => {
+    const blobUrl = URL.createObjectURL(trackData.file);
+    const newTrk = {
+      id: Date.now(),
+      titre: trackData.titre,
+      numero_piste: parseInt(trackData.numero_piste),
+      album_id: parseInt(trackData.album_id),
+      audio_url: blobUrl
+    };
+    setTracks([...tracks, newTrk]);
+    alert(`Le morceau "${trackData.titre}" a été ajouté localement !`);
+  };
+
+  return (
+    <div className="flex h-screen bg-gray-900 text-white font-sans overflow-hidden">
+      
+      {/* Élément natif HTML5 invisible */}
+      <audio ref={audioRef} src={currentTrack?.audio_url} onEnded={() => setIsPlaying(false)} />
+
+      <Sidebar activePage={activePage} setActivePage={setActivePage} resetNavigation={resetNavigation} />
+
+      <main className="flex-1 overflow-y-auto pb-32 p-8 bg-gradient-to-b from-gray-900 to-gray-950">
+        {activePage === 'dashboard' && (
+          <Dashboard artistsCount={artists.length} albumsCount={albums.length} tracksCount={tracks.length} />
+        )}
+
+        {activePage === 'artists' && (
+          <ArtistesCatalogue 
+            artists={artists} albums={albums} tracks={tracks}
+            selectedArtist={selectedArtist} setSelectedArtist={setSelectedArtist}
+            selectedAlbum={selectedAlbum} setSelectedAlbum={setSelectedAlbum}
+            onPlayTrack={handlePlayTrack} currentTrack={currentTrack} isPlaying={isPlaying}
+          />
+        )}
+
+        {activePage === 'albums' && (
+          <AlbumsListe 
+            albums={albums} artists={artists} tracks={tracks}
+            selectedAlbum={selectedAlbum} setSelectedAlbum={setSelectedAlbum}
+            onPlayTrack={handlePlayTrack} currentTrack={currentTrack} isPlaying={isPlaying}
+          />
+        )}
+
+        {activePage === 'add' && (
+          <AjoutContenu artists={artists} albums={albums} onAddArtist={handleAddArtist} onAddAlbum={handleAddAlbum} onAddTrack={handleAddTrack} />
+        )}
+      </main>
+
+      <LecteurAudio currentTrack={currentTrack} isPlaying={isPlaying} onTogglePlay={togglePlay} />
+
+    </div>
+  );
+}
